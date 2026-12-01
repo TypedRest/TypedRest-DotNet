@@ -75,11 +75,24 @@ public abstract class EndpointBase(Uri uri, HttpClient httpClient, IReadOnlyList
         activity?.AddTag("http.method", response.RequestMessage!.Method.Method)
                  .AddTag("http.status_code", (int)response.StatusCode);
 
-        _links = await LinkExtractor.GetLinksAsync(response).NoContext();
+        await HandleLinksAsync(response).NoContext();
         HandleCapabilities(response);
         await ErrorHandler.HandleAsync(response).NoContext();
 
         return response;
+    }
+
+    /// <summary>
+    /// Updates the links cached by this endpoint based on a response.
+    /// </summary>
+    /// <param name="response">The response to extract links from.</param>
+    protected virtual async Task HandleLinksAsync(HttpResponseMessage response)
+    {
+        if (response.StatusCode == HttpStatusCode.NotModified) return;
+
+        var links = await LinkExtractor.GetLinksAsync(response).NoContext();
+        if (links.Count != 0 || response.RequestMessage?.Method == HttpMethod.Get && response.StatusCode is HttpStatusCode.OK or HttpStatusCode.NoContent)
+            _links = links;
     }
 
     /// <summary>

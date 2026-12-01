@@ -52,6 +52,28 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
     }
 
     [Fact]
+    public async Task TestReadNotModifiedKeepsLinks()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime),
+                 Headers = {{"ETag", "\"123abc\""}, {"Link", "<a>; rel=target1"}}
+             });
+        await Endpoint.ReadAsync(TestContext.Current.CancellationToken);
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.NoContent) {Headers = {ETag = new("\"456def\"")}});
+        await Endpoint.SetAsync(new MockEntity(5, "test"), TestContext.Current.CancellationToken);
+
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(HttpStatusCode.NotModified);
+        await Endpoint.ReadAsync(TestContext.Current.CancellationToken);
+
+        Endpoint.Link("target1").Should().Be(new Uri("http://localhost/a"));
+    }
+
+    [Fact]
     public async Task TestReadCacheLastModified()
     {
         Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")

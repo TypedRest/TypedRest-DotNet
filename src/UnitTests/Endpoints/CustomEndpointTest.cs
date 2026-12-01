@@ -55,6 +55,34 @@ public class CustomEndpointTest : EndpointTestBase
     }
 
     [Fact]
+    public async Task TestLinkKeptWhenOtherMethodReturnsNoLinks()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.NoContent) {Headers = {{"Link", "<a>; rel=target1"}}});
+        await _endpoint.GetAsync();
+
+        Mock.Expect(HttpMethod.Options, "http://localhost/endpoint")
+            .Respond(_ => new StringContent("") {Headers = {Allow = {HttpMethod.Get.Method}}});
+        await _endpoint.OptionsAsync();
+
+        _endpoint.Link("target1").Should().Be(new Uri("http://localhost/a"));
+    }
+
+    [Fact]
+    public async Task TestLinkClearedWhenGetReturnsNoLinks()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.NoContent) {Headers = {{"Link", "<a>; rel=target1"}}});
+        await _endpoint.GetAsync();
+
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.NoContent));
+        await _endpoint.GetAsync();
+
+        _endpoint.GetLinks("target1").Should().BeEmpty();
+    }
+
+    [Fact]
     public void TestLinkLazy()
     {
         Mock.Expect(HttpMethod.Head, "http://localhost/endpoint")
@@ -300,6 +328,9 @@ public class CustomEndpointTest : EndpointTestBase
     {
         public Task GetAsync()
             => FinalizeAsync(() => HttpClient.GetAsync(Uri));
+
+        public Task OptionsAsync()
+            => FinalizeAsync(() => HttpClient.SendAsync(new(HttpMethod.Options, Uri)));
 
         public new bool? IsMethodAllowed(HttpMethod method)
             => base.IsMethodAllowed(method);

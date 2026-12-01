@@ -205,6 +205,33 @@ public class CollectionEndpointTest : EndpointTestBase
     }
 
     [Fact]
+    public async Task TestCreateKeepsLinks()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("[]", Encoding.UTF8, JsonMime),
+                 Headers = {{"Link", "<next-page>; rel=next"}}
+             });
+        await _endpoint.ReadAllAsync(TestContext.Current.CancellationToken);
+
+        Mock.Expect(HttpMethod.Post, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.Created)
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime),
+                 Headers =
+                 {
+                     {"Location", "/endpoint/5"},
+                     {"Link", "</endpoint/5/details>; rel=details"}
+                 }
+             });
+        await _endpoint.CreateAsync(new MockEntity(0, "test"), TestContext.Current.CancellationToken);
+
+        _endpoint.Link("next").Should().Be(new Uri("http://localhost/next-page"));
+        _endpoint.GetLinks("details").Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task TestCreateLocation()
     {
         Mock.Expect(HttpMethod.Post, "http://localhost/endpoint")

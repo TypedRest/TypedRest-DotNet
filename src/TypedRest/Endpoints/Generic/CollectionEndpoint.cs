@@ -129,6 +129,12 @@ public class CollectionEndpoint<TEntity, TElementEndpoint> : CachingEndpointBase
         return elementEndpoint;
     }
 
+    /// <inheritdoc/>
+    protected override Task HandleLinksAsync(HttpResponseMessage response)
+        => response.RequestMessage?.Method == HttpMethod.Post
+            ? Task.CompletedTask // Links in the response describe the new element, not the collection
+            : base.HandleLinksAsync(response);
+
     public bool? CreateAllAllowed => IsMethodAllowed(HttpMethods.Patch);
 
     public virtual async Task CreateAllAsync(IEnumerable<TEntity> entities, CancellationToken cancellationToken = default)
