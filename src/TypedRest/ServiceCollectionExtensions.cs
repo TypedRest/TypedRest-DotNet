@@ -67,5 +67,11 @@ public static class ServiceCollectionExtensions
                 if (credentials.GetCredential(httpClient.BaseAddress ?? throw new InvalidOperationException("HttpClient.BaseAddress must be set."), "Basic") is {} networkCredential)
                     httpClient.AddBasicAuth(networkCredential);
             });
+
+        /// <summary>
+        /// Adds a <see cref="RequestContextHandler"/> that applies the ambient <see cref="RequestContext"/> to each request.
+        /// </summary>
+        public IHttpClientBuilder AddRequestContext()
+            => builder.AddHttpMessageHandler(() => new RequestContextHandler());
     }
 }
