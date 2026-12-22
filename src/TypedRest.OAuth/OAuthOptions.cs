@@ -1,3 +1,5 @@
+using Duende.IdentityModel.Client;
+
 namespace TypedRest.OAuth;
 
 /// <summary>
@@ -34,4 +36,9 @@ public class OAuthOptions
     /// How long before a token expires to request a new one.
     /// </summary>
     public TimeSpan TokenLifetimeBuffer { get; set; } = TimeSpan.FromMinutes(1);
+
+    /// <summary>
+    /// Security policy for retrieving a discovery document.
+    /// </summary>
+    public DiscoveryPolicy Discovery { get; set; } = new();
 }

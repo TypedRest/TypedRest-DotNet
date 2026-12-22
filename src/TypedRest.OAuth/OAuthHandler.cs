@@ -96,7 +96,13 @@ public class OAuthHandler : DelegatingHandler
     {
         if (_tokenEndpoint != null) return _tokenEndpoint;
 
-        var response = await HandleAsync(() => _httpClient.Value.GetDiscoveryDocumentAsync(_oAuthOptions.Uri.OriginalString, cancellationToken)).ConfigureAwait(false);
+        var request = new DiscoveryDocumentRequest
+        {
+            Address = _oAuthOptions.Uri.OriginalString,
+            Policy = _oAuthOptions.Discovery
+        };
+
+        var response = await HandleAsync(() => _httpClient.Value.GetDiscoveryDocumentAsync(request, cancellationToken)).ConfigureAwait(false);
         return _tokenEndpoint = response.TokenEndpoint ?? throw new AuthenticationException("Missing token endpoint in service discovery document.");
     }
 
