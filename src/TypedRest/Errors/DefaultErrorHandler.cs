@@ -38,7 +38,7 @@ public class DefaultErrorHandler : IErrorHandler
             var token = JToken.Parse(body);
             if (token.Type == JTokenType.Object)
             {
-                var messageNode = token["message"] ?? token["details"];
+                var messageNode = token["message"] ?? token["detail"] ?? token["details"];
                 if (messageNode != null) return messageNode.ToString();
             }
         }
