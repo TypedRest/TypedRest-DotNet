@@ -19,8 +19,8 @@
       "automergeType": "branch"
     },
     {
-      "matchPackagePatterns": ["docfx", "SourceLink", "ValueTuple", "IdentityModel"],
-      "matchPackageNames": ["System.ValueTuple", "IdentityModel"],
+      "matchPackagePatterns": ["docfx", "SourceLink", "ValueTuple"],
+      "matchPackageNames": ["System.ValueTuple", "Duende.IdentityModel"],
       "automerge": true,
       "automergeType": "branch"
     },
