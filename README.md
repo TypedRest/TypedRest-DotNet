@@ -56,6 +56,14 @@ Note note = await smith.Note.ReadAsync();
 await smith.DeleteAsync();
 ```
 
+## AI coding agents
+
+If you use an AI coding agent, you can install the [`typedrest-client` skill](https://github.com/TypedRest/agent-skills) to teach it how to work with TypedRest.
+
+```bash
+npx skills add TypedRest/agent-skills
+```
+
 ## Learn more
 
 Read a more detailed **[Introduction](https://typedrest.net/introduction/)** to TypedRest or jump right in with the **[setup guide](https://typedrest.net/setup/dotnet/)**.  
