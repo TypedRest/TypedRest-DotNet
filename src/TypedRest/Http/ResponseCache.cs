@@ -36,7 +36,7 @@ public sealed class ResponseCache
 
         var responseContent = response is {StatusCode: not HttpStatusCode.NoContent, Content: {} content} ? ReadContent(content) : [];
         return responseContent.Length == 0
-            ? new(requestContent, requestContentType, eTag, lastModified: null)
+            ? new(requestContent, requestContentType, eTag, response.Content?.Headers.LastModified)
             : new(responseContent, response.Content!.Headers.ContentType, eTag, response.Content.Headers.LastModified);
     }
 
@@ -100,10 +100,7 @@ public sealed class ResponseCache
     /// <remarks>Suitable for PUT/DELETE requests to prevent lost updates.</remarks>
     public void SetIfUnmodifiedHeaders(HttpRequestHeaders headers)
     {
-        if (_eTag != null)
-        {
-            if (!_eTag.IsWeak) headers.IfMatch.Add(_eTag);
-        }
+        if (_eTag is {IsWeak: false}) headers.IfMatch.Add(_eTag);
         else if (_lastModified != null) headers.IfUnmodifiedSince = _lastModified;
     }
 }

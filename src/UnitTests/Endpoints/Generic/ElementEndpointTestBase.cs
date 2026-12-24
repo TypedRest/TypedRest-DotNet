@@ -299,6 +299,27 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
     }
 
     [Fact]
+    public async Task TestSetWeakETagWithLastModified()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime)
+                 {
+                     Headers = {LastModified = new(new DateTime(2015, 10, 21), TimeSpan.Zero)}
+                 },
+                 Headers = {ETag = new("\"v1\"", isWeak: true)}
+             });
+        await Endpoint.ReadAsync(TestContext.Current.CancellationToken);
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .With(request => request.Headers.IfMatch.Count == 0)
+            .WithHeaders("If-Unmodified-Since", "Wed, 21 Oct 2015 00:00:00 GMT")
+            .Respond(HttpStatusCode.NoContent);
+        await Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task TestSetLastModified()
     {
         Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
