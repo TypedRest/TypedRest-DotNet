@@ -49,24 +49,31 @@ public static class ServiceCollectionExtensions
         /// Adds HTTP Basic authentication.
         /// </summary>
         /// <param name="configureCredentials">A delegate that is used to configure <see cref="NetworkCredential"/>.</param>
+        /// <remarks>The credentials are only sent to the origin of <see cref="HttpClient.BaseAddress"/>, if set.</remarks>
         public IHttpClientBuilder AddBasicAuth(Action<NetworkCredential> configureCredentials)
-            => builder.ConfigureHttpClient(httpClient =>
+            => builder.AddBasicAuth(_ =>
             {
                 var credentials = new NetworkCredential();
                 configureCredentials(credentials);
-                httpClient.AddBasicAuth(credentials);
+                return credentials;
             });
 
         /// <summary>
         /// Adds HTTP Basic authentication.
         /// </summary>
         /// <param name="credentials">A credential provider. Will be queried using <see cref="HttpClient.BaseAddress"/> as the uri and "Basic" as the authType.</param>
+        /// <remarks>The credentials are only sent to the origin of <see cref="HttpClient.BaseAddress"/>.</remarks>
         public IHttpClientBuilder AddBasicAuth(ICredentials credentials)
-            => builder.ConfigureHttpClient(httpClient =>
-            {
-                if (credentials.GetCredential(httpClient.BaseAddress ?? throw new InvalidOperationException("HttpClient.BaseAddress must be set."), "Basic") is {} networkCredential)
-                    httpClient.AddBasicAuth(networkCredential);
-            });
+            => builder.AddBasicAuth(httpClient => credentials.GetCredential(
+                httpClient.BaseAddress ?? throw new InvalidOperationException("HttpClient.BaseAddress must be set."), "Basic"));
+
+        private IHttpClientBuilder AddBasicAuth(Func<HttpClient, NetworkCredential?> getCredentials)
+        {
+            // NOTE: Message handlers are created before the HttpClient is configured.
+            (NetworkCredential? credentials, HttpClient? httpClient) configuration = default;
+            return builder.ConfigureHttpClient(httpClient => configuration = (getCredentials(httpClient), httpClient))
+                          .AddHttpMessageHandler(() => new BasicAuthHandler(() => (configuration.credentials, configuration.httpClient?.BaseAddress)));
+        }
 
         /// <summary>
         /// Adds a <see cref="RequestContextHandler"/> that applies the ambient <see cref="RequestContext"/> to each request.

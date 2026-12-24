@@ -48,17 +48,18 @@ public class EntryEndpoint : EndpointBase
     /// Creates a new entry endpoint.
     /// </summary>
     /// <param name="uri">The base URI of the REST API.</param>
-    /// <param name="credentials">Optional HTTP Basic authentication credentials used to authenticate against the REST API.</param>
+    /// <param name="credentials">Optional HTTP Basic authentication credentials used to authenticate against the REST API. Only sent to the origin of <paramref name="uri"/>.</param>
     /// <param name="serializer">The serializer used for entities sent to and received from the server. Defaults to <see cref="NewtonsoftJsonSerializer"/> if unset.</param>
     /// <param name="errorHandler">Handles errors in HTTP responses. Leave unset for default implementation.</param>
     /// <param name="linkExtractor">Detects links in HTTP responses. Leave unset for default implementation.</param>
     public EntryEndpoint(Uri uri, NetworkCredential? credentials = null, MediaTypeFormatter? serializer = null, IErrorHandler? errorHandler = null, ILinkExtractor? linkExtractor = null)
-        : this(new HttpClient(), uri, serializer, errorHandler, linkExtractor)
-    {
-        credentials ??= uri.ExtractCredentials();
-        if (credentials != null)
-            HttpClient.AddBasicAuth(credentials);
-    }
+        : this(CreateHttpClient(uri, credentials ?? uri.ExtractCredentials()), uri, serializer, errorHandler, linkExtractor)
+    {}
+
+    private static HttpClient CreateHttpClient(Uri uri, NetworkCredential? credentials)
+        => credentials == null
+            ? new()
+            : new(new BasicAuthHandler(credentials, uri, new HttpClientHandler()));
 
     /// <summary>
     /// Fetches metadata such as links from the server.

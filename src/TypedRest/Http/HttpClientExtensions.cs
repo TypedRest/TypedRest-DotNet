@@ -9,14 +9,11 @@ public static class HttpClientExtensions
     extension(HttpClient httpClient)
     {
         /// <summary>
-        /// Adds HTTP Basic authentication.
+        /// Adds HTTP Basic authentication to all requests.
         /// </summary>
         /// <param name="credentials">The credentials to use.</param>
         public void AddBasicAuth(NetworkCredential credentials)
-        {
-            httpClient.DefaultRequestHeaders.Authorization = new("Basic",
-                Convert.ToBase64String(Encoding.GetEncoding("iso-8859-1").GetBytes(credentials.UserName + ":" + credentials.Password)));
-        }
+            => httpClient.DefaultRequestHeaders.Authorization = BasicAuthHandler.GetHeader(credentials);
 
         /// <summary>
         /// Send a HEAD request to the specified URI.

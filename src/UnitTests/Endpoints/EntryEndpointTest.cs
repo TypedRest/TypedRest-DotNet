@@ -1,3 +1,5 @@
+using TypedRest.Endpoints.Rpc;
+
 namespace TypedRest.Endpoints;
 
 public class EntryEndpointTest
@@ -9,20 +11,45 @@ public class EntryEndpointTest
         endpoint.Uri.Should().Be(new Uri("http://localhost/"));
     }
 
+    private const string AuthorizationHeader = "Basic dXNlcjpwYXNzd29yZA==";
+
     [Fact]
-    public void TestBasicAuth()
+    public async Task TestBasicAuth()
     {
-        var endpoint = new EntryEndpoint(new Uri("http://localhost/"), new NetworkCredential("user", "password"));
-        endpoint.HttpClient.DefaultRequestHeaders.Authorization
-                .Should().Be(new AuthenticationHeaderValue("Basic", "dXNlcjpwYXNzd29yZA=="));
+        using var server = new LocalServer();
+        var endpoint = new EntryEndpoint(server.Uri, new NetworkCredential("user", "password"));
+
+        await endpoint.ReadMetaAsync(TestContext.Current.CancellationToken);
+
+        server.Requests.Should().ContainSingle().Which.Authorization.Should().Be(AuthorizationHeader);
     }
 
     [Fact]
-    public void TestBasicAuthInUri()
+    public async Task TestBasicAuthInUri()
     {
-        var endpoint = new EntryEndpoint(new Uri("http://user:password@localhost/"));
-        endpoint.HttpClient.DefaultRequestHeaders.Authorization
-                .Should().Be(new AuthenticationHeaderValue("Basic", "dXNlcjpwYXNzd29yZA=="));
-        endpoint.Uri.Should().Be(new Uri("http://localhost/"));
+        using var server = new LocalServer();
+        var endpoint = new EntryEndpoint(new UriBuilder(server.Uri) {UserName = "user", Password = "password"}.Uri);
+        endpoint.Uri.Should().Be(server.Uri);
+
+        await endpoint.ReadMetaAsync(TestContext.Current.CancellationToken);
+
+        server.Requests.Should().ContainSingle().Which.Authorization.Should().Be(AuthorizationHeader);
+    }
+
+    [Fact]
+    public async Task TestBasicAuthOtherHost()
+    {
+        using var server = new LocalServer();
+        using var otherServer = new LocalServer();
+
+        var endpoint = new EntryEndpoint(server.Uri, new NetworkCredential("user", "password"));
+        await new ActionEndpoint(endpoint, otherServer.Uri).InvokeAsync(TestContext.Current.CancellationToken);
+
+        var httpClient = new HttpClient();
+        httpClient.AddBasicAuth(new NetworkCredential("user", "password"));
+        endpoint = new EntryEndpoint(httpClient, server.Uri);
+        await new ActionEndpoint(endpoint, otherServer.Uri).InvokeAsync(TestContext.Current.CancellationToken);
+
+        otherServer.Requests.Select(x => x.Authorization).Should().Equal(null, AuthorizationHeader);
     }
 }
