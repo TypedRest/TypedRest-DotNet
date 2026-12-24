@@ -194,6 +194,21 @@ public class CustomEndpointTest : EndpointTestBase
     }
 
     [Fact]
+    public async Task TestGetLinksMultipleRels()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.NoContent)
+             {
+                 Headers = {{"Link", "<target>; rel=\"next last\"; title=Title"}}
+             });
+
+        await _endpoint.GetAsync();
+
+        foreach (string rel in new[] {"next", "last"})
+            _endpoint.GetLinks(rel).Should().BeEquivalentTo([(new Uri("http://localhost/target"), "Title")]);
+    }
+
+    [Fact]
     public void TestSetDefaultLink()
     {
         _endpoint.SetDefaultLink(rel: "child", "target");

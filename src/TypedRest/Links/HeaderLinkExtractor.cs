@@ -18,12 +18,12 @@ public sealed class HeaderLinkExtractor : ILinkExtractor
                     .SelectMany(x => x.Value)
                     .SelectMany(x => _regexHeaderLinks.Matches(x).Cast<Match>())
                     .Where(x => x.Success)
-                    .Select(x => ParseLink(x.Groups.Cast<Group>().First().Value))
+                    .SelectMany(x => ParseLinks(x.Groups.Cast<Group>().First().Value))
                     .ToList());
 
     private static readonly Regex _regexLinkFields = new("""[^\(\)<>@,;:"\/\[\]\?={} \t]+=(([^\(\)<>@,;:"\/\[\]\?={} \t]+)|("[^"]*"))""", RegexOptions.Compiled);
 
-    private static Link ParseLink(string value)
+    private static IEnumerable<Link> ParseLinks(string value)
     {
         var split = value.Split(['>'], 2);
         string href = split[0].Substring(1);
@@ -48,11 +48,9 @@ public sealed class HeaderLinkExtractor : ILinkExtractor
             }
         }
 
-        return new(
-            rel ?? throw new FormatException("The link header is lacking the mandatory 'rel' field."),
-            href,
-            title,
-            templated);
+        if (rel == null) throw new FormatException("The link header is lacking the mandatory 'rel' field.");
+        return rel.Split([' '], StringSplitOptions.RemoveEmptyEntries)
+                  .Select(x => new Link(x, href, title, templated));
     }
 
     private static string Unquote(string value)
