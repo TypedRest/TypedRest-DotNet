@@ -374,6 +374,35 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
     }
 
     [Fact]
+    public async Task TestNoStore()
+    {
+        for (int i = 1; i <= 2; i++)
+        {
+            string eTag = $"\"{i}\"";
+            Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+                .With(request => request.Headers.IfNoneMatch.Count == 0)
+                .Respond(_ => new()
+                 {
+                     Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime),
+                     Headers = {ETag = new(eTag), CacheControl = new() {NoStore = true}}
+                 });
+            (await Endpoint.ReadAsync(TestContext.Current.CancellationToken)).Should().Be(new MockEntity(5, "test"));
+            Endpoint.Response.Should().BeNull();
+        }
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"2\"")
+            .Respond(_ => new(HttpStatusCode.NoContent) {Headers = {ETag = new("\"3\""), CacheControl = new() {NoStore = true}}});
+        await Endpoint.SetAsync(new MockEntity(5, "test"), TestContext.Current.CancellationToken);
+        Endpoint.Response.Should().BeNull();
+
+        Mock.Expect(HttpMethod.Delete, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"3\"")
+            .Respond(HttpStatusCode.NoContent);
+        await Endpoint.DeleteAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task TestUpdateRetry()
     {
         Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")

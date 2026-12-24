@@ -5,7 +5,7 @@ namespace TypedRest.Http;
 /// </summary>
 public sealed class ResponseCache
 {
-    private readonly byte[] _content;
+    private readonly byte[]? _content;
     private readonly MediaTypeHeaderValue? _contentType;
     private readonly EntityTagHeaderValue? _eTag;
     private readonly DateTimeOffset? _lastModified;
@@ -15,9 +15,12 @@ public sealed class ResponseCache
     /// </summary>
     /// <returns>The <see cref="ResponseCache"/>; <c>null</c> if the response is not eligible for caching.</returns>
     public static ResponseCache? From(HttpResponseMessage response)
-        => response is {IsSuccessStatusCode: true, StatusCode: not HttpStatusCode.NoContent, Headers.CacheControl: null or {NoStore: false}}
+        => response is {IsSuccessStatusCode: true, StatusCode: not HttpStatusCode.NoContent}
             ? new(response)
             : null;
+
+    private static bool IsNoStore(HttpResponseMessage response)
+        => response.Headers.CacheControl is {NoStore: true};
 
     /// <summary>
     /// Creates a <see cref="ResponseCache"/> from the <paramref name="response"/> to a PUT request if the server sent an <see cref="HttpResponseHeaders.ETag"/>.
@@ -28,7 +31,8 @@ public sealed class ResponseCache
     /// <returns>The <see cref="ResponseCache"/>; <c>null</c> if the response is not eligible for caching.</returns>
     public static ResponseCache? FromPut(HttpResponseMessage response, byte[] requestContent, MediaTypeHeaderValue? requestContentType)
     {
-        if (response is not {IsSuccessStatusCode: true, Headers: {ETag: {} eTag, CacheControl: null or {NoStore: false}}}) return null;
+        if (response is not {IsSuccessStatusCode: true, Headers.ETag: {} eTag}) return null;
+        if (IsNoStore(response)) return new(content: null, contentType: null, eTag, response.Content?.Headers.LastModified);
 
         var responseContent = response is {StatusCode: not HttpStatusCode.NoContent, Content: {} content} ? ReadContent(content) : [];
         return responseContent.Length == 0
@@ -38,13 +42,13 @@ public sealed class ResponseCache
 
     private ResponseCache(HttpResponseMessage response)
         : this(
-            ReadContent(response.Content ?? throw new ArgumentException("Missing content.", nameof(response))),
-            response.Content.Headers.ContentType,
+            IsNoStore(response) ? null : ReadContent(response.Content ?? throw new ArgumentException("Missing content.", nameof(response))),
+            response.Content?.Headers.ContentType,
             response.Headers.ETag,
-            response.Content.Headers.LastModified)
+            response.Content?.Headers.LastModified)
     {}
 
-    private ResponseCache(byte[] content, MediaTypeHeaderValue? contentType, EntityTagHeaderValue? eTag, DateTimeOffset? lastModified)
+    private ResponseCache(byte[]? content, MediaTypeHeaderValue? contentType, EntityTagHeaderValue? eTag, DateTimeOffset? lastModified)
     {
         _content = content;
         _contentType = contentType;
@@ -64,13 +68,19 @@ public sealed class ResponseCache
     }
 
     /// <summary>
+    /// Indicates whether the content was cached.
+    /// </summary>
+    public bool HasContent => _content != null;
+
+    /// <summary>
     /// Returns a new <see cref="HttpContent"/> backed by the cached bytes.
     /// </summary>
     /// <remarks>Each call produces an independent copy so the body can be consumed multiple times.</remarks>
+    /// <exception cref="InvalidOperationException"><see cref="HasContent"/> is <c>false</c>.</exception>
     public HttpContent GetContent()
     {
         // Build new response for each request to avoid shared Stream.Position
-        return new ByteArrayContent(_content) {Headers = {ContentType = _contentType}};
+        return new ByteArrayContent(_content ?? throw new InvalidOperationException("The content was not cached.")) {Headers = {ContentType = _contentType}};
     }
 
     /// <summary>
@@ -79,6 +89,7 @@ public sealed class ResponseCache
     /// <remarks>Suitable for GET/HEAD requests that should bypass the cache.</remarks>
     public void SetIfModifiedHeaders(HttpRequestHeaders headers)
     {
+        if (!HasContent) return;
         if (_eTag != null) headers.IfNoneMatch.Add(_eTag);
         else if (_lastModified != null) headers.IfModifiedSince = _lastModified;
     }

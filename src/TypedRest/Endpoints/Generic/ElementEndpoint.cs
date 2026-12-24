@@ -30,7 +30,7 @@ public class ElementEndpoint<TEntity> : CachingEndpointBase, IElementEndpoint<TE
     {}
 
     public TEntity? Response
-        => ResponseCache?.GetContent().ReadAsAsync<TEntity>(Serializers).Result;
+        => ResponseCache is {HasContent: true} cache ? cache.GetContent().ReadAsAsync<TEntity>(Serializers).Result : null;
 
     public virtual async Task<TEntity> ReadAsync(CancellationToken cancellationToken = default)
     {
