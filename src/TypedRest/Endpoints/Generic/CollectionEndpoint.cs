@@ -77,6 +77,9 @@ public class CollectionEndpoint<TEntity, TElementEndpoint> : CachingEndpointBase
     protected override void HandleCapabilities(HttpResponseMessage response)
     {
         base.HandleCapabilities(response);
+
+        // 304 responses may omit unchanged headers
+        if (response.StatusCode == HttpStatusCode.NotModified && response.Headers.AcceptRanges.Count == 0) return;
         ReadRangeAllowed = response.Headers.AcceptRanges.Contains(RangeUnit);
     }
 

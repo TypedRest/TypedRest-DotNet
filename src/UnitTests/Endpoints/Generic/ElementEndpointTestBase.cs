@@ -137,6 +137,24 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
     }
 
     [Fact]
+    public async Task TestAllowNotModified()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime) {Headers = {Allow = {"GET", "PUT"}}},
+                 Headers = {ETag = new("\"1\"")}
+             });
+        await Endpoint.ReadAsync(TestContext.Current.CancellationToken);
+        Endpoint.SetAllowed.Should().BeTrue();
+
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.NotModified) {Content = new ByteArrayContent([]) {Headers = {Allow = {"GET"}}}});
+        await Endpoint.ReadAsync(TestContext.Current.CancellationToken);
+        Endpoint.SetAllowed.Should().BeFalse();
+    }
+
+    [Fact]
     public async Task TestExistsTrue()
     {
         Mock.Expect(HttpMethod.Head, "http://localhost/endpoint")

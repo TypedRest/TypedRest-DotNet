@@ -34,4 +34,22 @@ public class PollingEndpointTest : EndpointTestBase
             new MockEntity(3, "test"));
         _endpoint.PollingInterval.Should().Be(TimeSpan.FromSeconds(42));
     }
+
+    [Fact]
+    public async Task TestRetryAfterNotModified()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":1,"name":"test"}""", Encoding.UTF8, JsonMime),
+                 Headers = {ETag = new("\"1\"")}
+             });
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.NotModified) {Headers = {RetryAfter = new(TimeSpan.FromSeconds(42))}});
+
+        await _endpoint.ReadAsync(TestContext.Current.CancellationToken);
+        await _endpoint.ReadAsync(TestContext.Current.CancellationToken);
+
+        _endpoint.PollingInterval.Should().Be(TimeSpan.FromSeconds(42));
+    }
 }

@@ -100,6 +100,9 @@ public abstract class CachingEndpointBase(IEndpoint referrer, Uri relativeUri)
         var response = await HttpClient.SendAsync(request, cancellationToken).NoContext();
         if (response.StatusCode == HttpStatusCode.NotModified && cache != null)
         {
+            // ReSharper disable once NullCoalescingConditionIsAlwaysNotNullAccordingToAPIContract
+            response.Content ??= new ByteArrayContent([]);
+            HandleCapabilities(response);
             response.Dispose();
             return cache.GetContent();
         }

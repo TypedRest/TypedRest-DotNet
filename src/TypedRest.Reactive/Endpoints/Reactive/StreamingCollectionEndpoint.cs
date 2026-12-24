@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using TypedRest.Endpoints.Generic;
 
 namespace TypedRest.Endpoints.Reactive;
@@ -30,11 +29,10 @@ public class StreamingCollectionEndpoint<TEntity, TElementEndpoint> : Collection
         : base(referrer, relativeUri)
     {}
 
-    protected override async Task<HttpResponseMessage> HandleAsync(Func<Task<HttpResponseMessage>> request, [CallerMemberName] string caller = "unknown")
+    protected override void HandleCapabilities(HttpResponseMessage response)
     {
-        var response = await base.HandleAsync(request, caller);
+        base.HandleCapabilities(response);
         PollingInterval = response.Headers.RetryAfterDuration() ?? PollingInterval;
-        return response;
     }
 
     public TimeSpan PollingInterval { get; set; } = TimeSpan.FromSeconds(3);
