@@ -46,9 +46,10 @@ public class SseStreamingEndpoint<TEntity>(IEndpoint referrer, Uri relativeUri, 
             while (!cancellationToken.IsCancellationRequested)
             {
                 bool reconnect;
+                TimeSpan? retryAfter = null;
                 try
                 {
-                    reconnect = await ConsumeOnceAsync(observer, lastId => lastEventId = lastId ?? lastEventId, interval => reconnectionInterval = interval, lastEventId, cancellationToken);
+                    reconnect = await ConsumeOnceAsync(observer, lastId => lastEventId = lastId ?? lastEventId, interval => reconnectionInterval = interval, wait => retryAfter = wait, lastEventId, cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -66,12 +67,12 @@ public class SseStreamingEndpoint<TEntity>(IEndpoint referrer, Uri relativeUri, 
                     return;
                 }
 
-                try { await Task.Delay(reconnectionInterval, cancellationToken); }
+                try { await Task.Delay(retryAfter > reconnectionInterval ? retryAfter.Value : reconnectionInterval, cancellationToken); }
                 catch (OperationCanceledException) { return; }
             }
         });
 
-    private async Task<bool> ConsumeOnceAsync(IObserver<TEntity> observer, Action<string?> updateLastEventId, Action<TimeSpan> updateReconnectionInterval, string? lastEventId, CancellationToken cancellationToken)
+    private async Task<bool> ConsumeOnceAsync(IObserver<TEntity> observer, Action<string?> updateLastEventId, Action<TimeSpan> updateReconnectionInterval, Action<TimeSpan?> setRetryAfter, string? lastEventId, CancellationToken cancellationToken)
     {
         using var activity = StartActivity()?.AddTag("http.method", HttpMethod.Get.Method);
 
@@ -86,7 +87,10 @@ public class SseStreamingEndpoint<TEntity>(IEndpoint referrer, Uri relativeUri, 
             return false;
 
         if (AutoReconnect && (int)response.StatusCode >= 500)
+        {
+            setRetryAfter(response.Headers.RetryAfterDuration());
             return true;
+        }
 
         await ErrorHandler.HandleAsync(response);
 

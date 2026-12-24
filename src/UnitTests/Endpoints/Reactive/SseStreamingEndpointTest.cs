@@ -71,6 +71,25 @@ public class SseStreamingEndpointTest : EndpointTestBase
     }
 
     [Fact]
+    public void TestRetryAfterWhileUnavailable()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.ServiceUnavailable) {Headers = {RetryAfter = new(TimeSpan.FromSeconds(1))}});
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(HttpStatusCode.ServiceUnavailable);
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(HttpStatusCode.NoContent);
+
+        _endpoint.AutoReconnect = true;
+        _endpoint.DefaultReconnectionInterval = TimeSpan.Zero;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        _endpoint.GetObservable().ToEnumerable().ToList().Should().BeEmpty();
+
+        stopwatch.Elapsed.Should().BeGreaterThan(TimeSpan.FromSeconds(0.9))
+                 .And.BeLessThan(TimeSpan.FromSeconds(1.9), because: "Retry-After only applies to a single attempt");
+    }
+
+    [Fact]
     public void TestNoContentCompletes()
     {
         Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
