@@ -25,6 +25,8 @@ public class SseStreamingEndpoint<TEntity>(IEndpoint referrer, Uri relativeUri, 
     public SseStreamingEndpoint(IEndpoint referrer, string relativeUri, string? eventType = null)
         : this(referrer, new Uri(relativeUri, UriKind.Relative), eventType) {}
 
+    private const string EventStreamMediaType = "text/event-stream";
+
     /// <summary>
     /// Whether to transparently reconnect on connection drops, transient transport errors, and 5xx responses.
     /// </summary>
@@ -74,7 +76,7 @@ public class SseStreamingEndpoint<TEntity>(IEndpoint referrer, Uri relativeUri, 
         using var activity = StartActivity()?.AddTag("http.method", HttpMethod.Get.Method);
 
         using var request = new HttpRequestMessage(HttpMethod.Get, Uri);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(EventStreamMediaType));
         if (!string.IsNullOrEmpty(lastEventId))
             request.Headers.TryAddWithoutValidation("Last-Event-ID", lastEventId);
 
@@ -88,10 +90,14 @@ public class SseStreamingEndpoint<TEntity>(IEndpoint referrer, Uri relativeUri, 
 
         await ErrorHandler.HandleAsync(response);
 
+        var contentType = response.Content?.Headers.ContentType;
+        if (!string.Equals(contentType?.MediaType, EventStreamMediaType, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"{Uri} responded with {contentType?.MediaType ?? "no content type"} instead of {EventStreamMediaType}");
+
 #if NET
-        var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+        var stream = await response.Content!.ReadAsStreamAsync(cancellationToken);
 #else
-        var stream = await response.Content.ReadAsStreamAsync();
+        var stream = await response.Content!.ReadAsStreamAsync();
 #endif
         var parser = SseParser.Create(stream);
 

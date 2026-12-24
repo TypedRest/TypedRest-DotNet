@@ -58,6 +58,19 @@ public class SseStreamingEndpointTest : EndpointTestBase
     }
 
     [Fact]
+    public void TestOtherContentType()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond("text/html", "<html>\n\n</html>");
+
+        _endpoint.AutoReconnect = true;
+        _endpoint.Invoking(x =>
+        {
+            _ = x.GetObservable().ToEnumerable().ToList();
+        }).Should().Throw<InvalidDataException>();
+    }
+
+    [Fact]
     public void TestNoContentCompletes()
     {
         Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
