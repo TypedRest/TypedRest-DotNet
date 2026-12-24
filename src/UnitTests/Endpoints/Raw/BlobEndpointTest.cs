@@ -28,6 +28,7 @@ public class BlobEndpointTest : EndpointTestBase
         byte[] data = [1, 2, 3];
 
         Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .With(request => request.Headers.Accept.ToString() == "*/*")
             .Respond(_ => new ByteArrayContent(data));
 
         using var downloadStream = await _endpoint.DownloadAsync(TestContext.Current.CancellationToken);

@@ -24,7 +24,9 @@ public class BlobEndpoint(IEndpoint referrer, Uri relativeUri)
 
     public async Task<Stream> DownloadAsync(CancellationToken cancellationToken = default)
     {
-        var response = await HandleAsync(() => HttpClient.GetAsync(Uri, HttpCompletionOption.ResponseHeadersRead, cancellationToken)).NoContext();
+        using var request = new HttpRequestMessage(HttpMethod.Get, Uri) {Headers = {Accept = {new("*/*")}}};
+
+        var response = await HandleAsync(() => HttpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken)).NoContext();
         return await response.Content.ReadAsStreamAsync(
 #if NET
             cancellationToken
