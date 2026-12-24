@@ -26,10 +26,11 @@ public sealed class ResponseCache
     /// Creates a <see cref="ResponseCache"/> from the <paramref name="response"/> to a PUT request if the server sent an <see cref="HttpResponseHeaders.ETag"/>.
     /// </summary>
     /// <param name="response">The response to the PUT request.</param>
+    /// <param name="uri">The URI the PUT request was sent to.</param>
     /// <param name="requestContent">The body of the PUT request.</param>
     /// <param name="requestContentType">The media type of <paramref name="requestContent"/>.</param>
     /// <returns>The <see cref="ResponseCache"/>; <c>null</c> if the response is not eligible for caching.</returns>
-    public static ResponseCache? FromPut(HttpResponseMessage response, byte[] requestContent, MediaTypeHeaderValue? requestContentType)
+    public static ResponseCache? FromPut(HttpResponseMessage response, Uri uri, byte[] requestContent, MediaTypeHeaderValue? requestContentType)
     {
         if (response is not {IsSuccessStatusCode: true, Headers.ETag: {} eTag}) return null;
         if (IsNoStore(response)) return new(content: null, contentType: null, eTag, response.Content?.Headers.LastModified);
@@ -37,8 +38,32 @@ public sealed class ResponseCache
         var responseContent = response is {StatusCode: not HttpStatusCode.NoContent, Content: {} content} ? ReadContent(content) : [];
         return responseContent.Length == 0
             ? new(requestContent, requestContentType, eTag, response.Content?.Headers.LastModified)
-            : new(responseContent, response.Content!.Headers.ContentType, eTag, response.Content.Headers.LastModified);
+            : new(IsContentOf(uri, response, uri) ? responseContent : null, response.Content!.Headers.ContentType, eTag, response.Content.Headers.LastModified);
     }
+
+    /// <summary>
+    /// Creates a <see cref="ResponseCache"/> for a new entity from the <paramref name="response"/> to the POST request that created it.
+    /// </summary>
+    /// <param name="response">The response to the POST request.</param>
+    /// <param name="requestUri">The URI the POST request was sent to.</param>
+    /// <param name="entityUri">The URI of the new entity.</param>
+    /// <returns>The <see cref="ResponseCache"/>; <c>null</c> if the response is not eligible for caching.</returns>
+    public static ResponseCache? FromCreate(HttpResponseMessage response, Uri requestUri, Uri entityUri)
+    {
+        if (IsContentOf(entityUri, response, requestUri)) return From(response);
+
+        // The headers still describe the new entity
+        return response.StatusCode == HttpStatusCode.Created
+            ? new(content: null, contentType: null, response.Headers.ETag, response.Content?.Headers.LastModified)
+            : null;
+    }
+
+    /// <summary>
+    /// Determines whether the body of a response is the current content of the resource at a specific URI.
+    /// </summary>
+    private static bool IsContentOf(Uri uri, HttpResponseMessage response, Uri requestUri)
+        => response.Content?.Headers.ContentLocation is {} location
+        && new Uri(requestUri, location) == uri;
 
     private ResponseCache(HttpResponseMessage response)
         : this(

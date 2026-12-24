@@ -127,7 +127,7 @@ public class CollectionEndpoint<TEntity, TElementEndpoint> : CachingEndpointBase
         }
 
         if (elementEndpoint is ICachingEndpoint caching)
-            caching.ResponseCache = ResponseCache.From(response);
+            caching.ResponseCache = ResponseCache.FromCreate(response, Uri, elementEndpoint.Uri);
 
         return elementEndpoint;
     }

@@ -144,7 +144,7 @@ public abstract class CachingEndpointBase(IEndpoint referrer, Uri relativeUri)
             var requestContent = await content.ReadAsByteArrayAsync().NoContext();
 
             var response = await HandleAsync(() => HttpClient.SendAsync(request, cancellationToken), caller).NoContext();
-            cache = ResponseCache.FromPut(response, requestContent, content.Headers.ContentType);
+            cache = ResponseCache.FromPut(response, Uri, requestContent, content.Headers.ContentType);
             return response;
         }
         finally

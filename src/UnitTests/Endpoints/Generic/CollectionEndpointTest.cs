@@ -197,11 +197,35 @@ public class CollectionEndpointTest : EndpointTestBase
     {
         Mock.Expect(HttpMethod.Post, "http://localhost/endpoint")
             .WithContent("""{"id":0,"name":"test"}""")
-            .Respond(JsonMime, """{"id":5,"name":"test"}""");
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime)
+                 {
+                     Headers = {ContentLocation = new("/endpoint/5", UriKind.Relative)}
+                 }
+             });
 
         var element = (await _endpoint.CreateAsync(new MockEntity(0, "test"), TestContext.Current.CancellationToken))!;
         element.Response.Should().Be(new MockEntity(5, "test"));
         element.Uri.Should().Be(new Uri("http://localhost/endpoint/5"));
+    }
+
+    [Fact]
+    public async Task TestCreateOtherContent()
+    {
+        Mock.Expect(HttpMethod.Post, "http://localhost/endpoint")
+            .Respond(_ => new(HttpStatusCode.Created)
+             {
+                 Content = new StringContent("""{"id":5}""", Encoding.UTF8, JsonMime),
+                 Headers = {Location = new Uri("/endpoint/5", UriKind.Relative), ETag = new("\"1\"")}
+             });
+        var element = (await _endpoint.CreateAsync(new MockEntity(0, "test"), TestContext.Current.CancellationToken))!;
+        element.Response.Should().BeNull();
+
+        Mock.Expect(HttpMethod.Delete, "http://localhost/endpoint/5")
+            .WithHeaders("If-Match", "\"1\"")
+            .Respond(HttpStatusCode.NoContent);
+        await element.DeleteAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -238,7 +262,10 @@ public class CollectionEndpointTest : EndpointTestBase
             .WithContent("""{"id":0,"name":"test"}""")
             .Respond(_ => new(HttpStatusCode.Created)
              {
-                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime),
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime)
+                 {
+                     Headers = {ContentLocation = new("/endpoint/new", UriKind.Relative)}
+                 },
                  Headers = {Location = new Uri("/endpoint/new", UriKind.Relative)}
              });
 

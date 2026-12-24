@@ -369,7 +369,10 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
             .WithContent("""{"id":5,"name":"test"}""")
             .Respond(_ => new()
              {
-                 Content = new StringContent("""{"id":5,"name":"testXXX"}""", Encoding.UTF8, JsonMime),
+                 Content = new StringContent("""{"id":5,"name":"testXXX"}""", Encoding.UTF8, JsonMime)
+                 {
+                     Headers = {ContentLocation = new("/endpoint", UriKind.Relative)}
+                 },
                  Headers = {ETag = new("\"456def\"")}
              });
         var result = await Endpoint.SetAsync(new MockEntity(5, "test"), TestContext.Current.CancellationToken);
@@ -381,6 +384,36 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
             .WithHeaders("If-Match", "\"456def\"")
             .Respond(HttpStatusCode.NoContent);
         await Endpoint.DeleteAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task TestSetDoesNotCacheOtherContent()
+    {
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"status":"ok"}""", Encoding.UTF8, JsonMime),
+                 Headers = {ETag = new("\"1\"")}
+             });
+        await Endpoint.SetAsync(new MockEntity(5, "test"), TestContext.Current.CancellationToken);
+        Endpoint.Response.Should().BeNull();
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"1\"")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"status":"ok"}""", Encoding.UTF8, JsonMime)
+                 {
+                     Headers = {ContentLocation = new("/status", UriKind.Relative)}
+                 },
+                 Headers = {ETag = new("\"2\"")}
+             });
+        await Endpoint.SetAsync(new MockEntity(5, "test"), TestContext.Current.CancellationToken);
+
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .With(request => request.Headers.IfNoneMatch.Count == 0)
+            .Respond(JsonMime, """{"id":5,"name":"test"}""");
+        (await Endpoint.ReadAsync(TestContext.Current.CancellationToken)).Should().Be(new MockEntity(5, "test"));
     }
 
     [Fact]
