@@ -10,7 +10,7 @@ Tell TypedRest that `/contacts` is a collection and get type-safe listing, creat
 
 ## Define your client
 
-A few lines are enough to describe an API with a collection of contacts plus a "notes" endpoint nested underneath. Derive your client from <xref:TypedRest.Endpoints.EntryEndpoint> and compose it from endpoint types such as <xref:TypedRest.Endpoints.Generic.CollectionEndpoint%602> and <xref:TypedRest.Endpoints.Generic.ElementEndpoint%601>:
+A few lines are enough to describe an API with a collection of contacts plus a "note" endpoint nested underneath. Derive your client from <xref:TypedRest.Endpoints.EntryEndpoint> and compose it from endpoint types such as <xref:TypedRest.Endpoints.Generic.CollectionEndpoint%602> and <xref:TypedRest.Endpoints.Generic.ElementEndpoint%601>:
 
 ```csharp
 class MyClient(Uri uri) : EntryEndpoint(uri)
