@@ -28,18 +28,25 @@ public abstract class CachingEndpointBase(IEndpoint referrer, Uri relativeUri)
     {
         lock (_cacheLock)
         {
-            ResponseCache = null;
             _writesInProgress++;
             return _finishedWrites;
         }
     }
 
-    private void EndWrite(int finishedWrites, ResponseCache? cache = null)
+    private void EndWrite(int finishedWrites, bool succeeded, ResponseCache? cache = null)
     {
         lock (_cacheLock)
         {
             _writesInProgress--;
-            if (cache != null && _writesInProgress == 0 && _finishedWrites == finishedWrites) ResponseCache = cache;
+
+            // Keep the cache if the write failed, so trying again does not silently overwrite changes made by others
+            if (succeeded)
+            {
+                // The order in which the server applied overlapping writes is unknown
+                bool overlapped = _writesInProgress != 0 || _finishedWrites != finishedWrites;
+                ResponseCache = overlapped ? null : cache;
+            }
+
             _finishedWrites++;
         }
     }
@@ -62,20 +69,24 @@ public abstract class CachingEndpointBase(IEndpoint referrer, Uri relativeUri)
     }
 
     /// <summary>
-    /// Sends a request that modifies the resource and discards <see cref="ResponseCache"/>.
+    /// Sends a request that modifies the resource and discards <see cref="ResponseCache"/> if it succeeds.
     /// </summary>
-    /// <param name="request">Sends the request.</param>
+    /// <remarks>If the request fails, <see cref="ResponseCache"/> is kept, so later requests can still detect lost updates.</remarks>
+    /// <param name="request">Sends the request. Has failed if it throws an exception or returns an <see cref="HttpResponseMessage"/> with a non-success status code.</param>
     /// <returns>The result of <paramref name="request"/>.</returns>
     protected async Task<T> TrackWriteAsync<T>(Func<Task<T>> request)
     {
         int finishedWrites = StartWrite();
+        bool succeeded = false;
         try
         {
-            return await request().NoContext();
+            var result = await request().NoContext();
+            succeeded = result is not HttpResponseMessage {IsSuccessStatusCode: false};
+            return result;
         }
         finally
         {
-            EndWrite(finishedWrites);
+            EndWrite(finishedWrites, succeeded);
         }
     }
 
@@ -120,6 +131,7 @@ public abstract class CachingEndpointBase(IEndpoint referrer, Uri relativeUri)
     /// <remarks>
     /// Sends <see cref="HttpRequestHeaders.IfMatch"/> if there is a cached strong <see cref="HttpResponseHeader.ETag"/> to detect lost updates.
     /// Caches the response if the server sends an <see cref="HttpResponseHeaders.ETag"/>, so later requests can be conditional without reading the resource again.
+    /// If the request fails, the previously cached response is kept, so trying again without reading the resource first can still detect lost updates.
     /// </remarks>
     /// <param name="content">The content to send to the server.</param>
     /// <param name="cancellationToken">Used to cancel the request.</param>
@@ -136,27 +148,36 @@ public abstract class CachingEndpointBase(IEndpoint referrer, Uri relativeUri)
         using var request = new HttpRequestMessage(HttpMethod.Put, Uri) {Content = content};
         ResponseCache?.SetIfUnmodifiedHeaders(request.Headers); // Prevent lost updates
 
+        // Buffer the request body before sending, so it is still available for caching afterwards
+        var requestContent = await content.ReadAsByteArrayAsync().NoContext();
+
         int finishedWrites = StartWrite();
+        bool succeeded = false;
         ResponseCache? cache = null;
         try
         {
-            // Buffer the request body before sending, so it is still available for caching afterwards
-            var requestContent = await content.ReadAsByteArrayAsync().NoContext();
-
-            var response = await HandleAsync(() => HttpClient.SendAsync(request, cancellationToken), caller).NoContext();
+            var response = await HandleAsync(async () =>
+            {
+                var result = await HttpClient.SendAsync(request, cancellationToken).NoContext();
+                succeeded = result.IsSuccessStatusCode;
+                return result;
+            }, caller).NoContext();
             cache = ResponseCache.FromPut(response, Uri, requestContent, content.Headers.ContentType);
             return response;
         }
         finally
         {
-            EndWrite(finishedWrites, cache);
+            EndWrite(finishedWrites, succeeded, cache);
         }
     }
 
     /// <summary>
     /// Performs an <see cref="HttpMethod.Delete"/> request on the <see cref="IEndpoint.Uri"/>.
     /// </summary>
-    /// <remarks>Sends <see cref="HttpRequestHeaders.IfMatch"/> if there is a cached strong ETag to detect lost updates.</remarks>
+    /// <remarks>
+    /// Sends <see cref="HttpRequestHeaders.IfMatch"/> if there is a cached strong ETag to detect lost updates.
+    /// If the request fails, the cached response is kept, so trying again without reading the resource first can still detect lost updates.
+    /// </remarks>
     /// <param name="cancellationToken">Used to cancel the request.</param>
     /// <param name="caller">The name of the method calling this method.</param>
     /// <exception cref="InvalidOperationException">The content has changed since it was last retrieved with <see cref="GetContentAsync"/>. Your changes were rejected to prevent a lost update.</exception>
@@ -170,14 +191,6 @@ public abstract class CachingEndpointBase(IEndpoint referrer, Uri relativeUri)
         using var request = new HttpRequestMessage(HttpMethod.Delete, Uri);
         ResponseCache?.SetIfUnmodifiedHeaders(request.Headers);
 
-        int finishedWrites = StartWrite();
-        try
-        {
-            await FinalizeAsync(() => HttpClient.SendAsync(request, cancellationToken), caller).NoContext();
-        }
-        finally
-        {
-            EndWrite(finishedWrites);
-        }
+        await FinalizeAsync(() => TrackWriteAsync(() => HttpClient.SendAsync(request, cancellationToken)), caller).NoContext();
     }
 }

@@ -65,7 +65,7 @@ public class ElementEndpoint<TEntity> : CachingEndpointBase, IElementEndpoint<TE
     {
         if (entity == null) throw new ArgumentNullException(nameof(entity));
 
-        using var response = await TrackWriteAsync(() => HandleAsync(() => HttpClient.PatchAsync(Uri, entity, Serializer, cancellationToken))).NoContext();
+        using var response = await HandleAsync(() => TrackWriteAsync(() => HttpClient.PatchAsync(Uri, entity, Serializer, cancellationToken))).NoContext();
         return await TryReadAsAsync(response, cancellationToken);
     }
 

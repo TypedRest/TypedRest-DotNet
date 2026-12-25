@@ -215,6 +215,226 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
     }
 
     /// <summary>
+    /// Reads the entity with ETag <c>"v1"</c>.
+    /// </summary>
+    protected async Task ReadV1Async()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime),
+                 Headers = {ETag = new("\"v1\"")}
+             });
+        await Endpoint.ReadAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Sets the entity and ensures that <c>If-Match: "v1"</c> is sent.
+    /// </summary>
+    protected async Task AssertSetSendsV1Async()
+    {
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"v1\"")
+            .Respond(HttpStatusCode.NoContent);
+        await Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Sets the entity and ensures that no <c>If-Match</c> is sent.
+    /// </summary>
+    protected async Task AssertSetSendsNoETagAsync()
+    {
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .With(request => request.Headers.IfMatch.Count == 0)
+            .Respond(HttpStatusCode.NoContent);
+        await Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.Conflict)]
+    [InlineData(HttpStatusCode.PreconditionFailed)]
+    public async Task TestSetAfterFailedSet(HttpStatusCode statusCode)
+    {
+        await ReadV1Async();
+
+        for (int i = 0; i < 2; i++)
+        {
+            Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+                .WithHeaders("If-Match", "\"v1\"")
+                .Respond(statusCode);
+            await Assert.ThrowsAnyAsync<Exception>(() => Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken));
+        }
+
+        await AssertSetSendsV1Async();
+        await AssertSetSendsNoETagAsync();
+    }
+
+    [Fact]
+    public async Task TestSetAfterNetworkError()
+    {
+        await ReadV1Async();
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .Throw(new HttpRequestException("Connection dropped"));
+        await Assert.ThrowsAsync<HttpRequestException>(() => Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken));
+
+        await AssertSetSendsV1Async();
+    }
+
+    [Fact]
+    public async Task TestSetLastModifiedAfterFailedSet()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime)
+                 {
+                     Headers = {LastModified = new(new DateTime(2015, 10, 21), TimeSpan.Zero)}
+                 }
+             });
+        await Endpoint.ReadAsync(TestContext.Current.CancellationToken);
+
+        for (int i = 0; i < 2; i++)
+        {
+            Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+                .WithHeaders("If-Unmodified-Since", "Wed, 21 Oct 2015 00:00:00 GMT")
+                .Respond(HttpStatusCode.PreconditionFailed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken));
+        }
+    }
+
+    [Fact]
+    public async Task TestReadAfterFailedSet()
+    {
+        await ReadV1Async();
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .Respond(HttpStatusCode.PreconditionFailed);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken));
+        Endpoint.Response.Should().Be(new MockEntity(5, "test"));
+
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .WithHeaders("If-None-Match", "\"v1\"")
+            .Respond(HttpStatusCode.NotModified);
+        (await Endpoint.ReadAsync(TestContext.Current.CancellationToken)).Should().Be(new MockEntity(5, "test"));
+
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .WithHeaders("If-None-Match", "\"v1\"")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"other"}""", Encoding.UTF8, JsonMime),
+                 Headers = {ETag = new("\"v2\"")}
+             });
+        (await Endpoint.ReadAsync(TestContext.Current.CancellationToken)).Should().Be(new MockEntity(5, "other"));
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"v2\"")
+            .Respond(HttpStatusCode.NoContent);
+        await Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    [InlineData(HttpStatusCode.NoContent)]
+    public async Task TestSetAfterOverlappingSets(HttpStatusCode otherStatusCode)
+    {
+        await ReadV1Async();
+
+        var requested = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"v1\"")
+            .Respond(async _ =>
+             {
+                 requested.SetResult(true);
+                 await released.Task;
+                 return new(HttpStatusCode.PreconditionFailed);
+             });
+        var failedSet = Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+        await requested.Task;
+        Endpoint.Response.Should().Be(new MockEntity(5, "test"),
+            because: "The cache is only replaced once a write has succeeded");
+
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"v1\"")
+            .Respond(_ => new(otherStatusCode) {Headers = {ETag = new("\"v2\"")}});
+        var otherSet = Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+        if (otherStatusCode == HttpStatusCode.NoContent) await otherSet;
+        else await Assert.ThrowsAsync<HttpRequestException>(() => otherSet);
+
+        released.SetResult(true);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => failedSet);
+
+        // Overlapping writes leave nothing cached if one of them succeeded
+        if (otherStatusCode == HttpStatusCode.NoContent) await AssertSetSendsNoETagAsync();
+        else await AssertSetSendsV1Async();
+    }
+
+    private class RawElementEndpoint(IEndpoint referrer) : ElementEndpoint<MockEntity>(referrer, "endpoint")
+    {
+        public Task PutAsync(HttpContent content) => PutContentAsync(content, TestContext.Current.CancellationToken);
+    }
+
+    private class BrokenContent : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context)
+            => throw new NotSupportedException("Cannot be serialized");
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = 0;
+            return false;
+        }
+    }
+
+    [Fact]
+    public async Task TestSerializationErrorKeepsCache()
+    {
+        var endpoint = new RawElementEndpoint(EntryEndpoint);
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"id":5,"name":"test"}""", Encoding.UTF8, JsonMime),
+                 Headers = {ETag = new("\"v1\"")}
+             });
+        await endpoint.ReadAsync(TestContext.Current.CancellationToken);
+
+        await Assert.ThrowsAsync<NotSupportedException>(() => endpoint.PutAsync(new BrokenContent()));
+
+        endpoint.Response.Should().Be(new MockEntity(5, "test"),
+            because: "Nothing was sent to the server");
+        Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+            .WithHeaders("If-Match", "\"v1\"")
+            .Respond(HttpStatusCode.NoContent);
+        await endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+    }
+
+    [Theory]
+    [InlineData("PUT")]
+    [InlineData("PATCH")]
+    [InlineData("DELETE")]
+    public async Task TestSetAfterErrorProcessingSuccess(string method)
+    {
+        await ReadV1Async();
+
+        // An invalid link makes processing the response fail after the server has already confirmed the write
+        Mock.Expect(new HttpMethod(method), "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""{"_links":{"a":{}}}""", Encoding.UTF8, "application/hal+json")
+             });
+        await Assert.ThrowsAsync<FormatException>(() => method switch
+        {
+            "PUT" => Endpoint.SetAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken),
+            "PATCH" => Endpoint.MergeAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken),
+            _ => Endpoint.DeleteAsync(TestContext.Current.CancellationToken)
+        });
+
+        await AssertSetSendsNoETagAsync();
+    }
+
+    /// <summary>
     /// Reads the entity with ETag <c>"v1"</c>, then starts another read whose response is held back until the returned function is called.
     /// </summary>
     private async Task<(Task<MockEntity> Read, Action Release)> StartDelayedReadAsync(Func<HttpResponseMessage> response)
@@ -520,6 +740,44 @@ public abstract class ElementEndpointTestBase : EndpointTestBase
 
         var result = await Endpoint.MergeAsync(new MockEntity(5, "test"), TestContext.Current.CancellationToken);
         result.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TestSetAfterFailedMerge()
+    {
+        await ReadV1Async();
+
+        Mock.Expect(HttpMethods.Patch, "http://localhost/endpoint")
+            .Respond(HttpStatusCode.ServiceUnavailable);
+        await Assert.ThrowsAsync<HttpRequestException>(() => Endpoint.MergeAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken));
+
+        await AssertSetSendsV1Async();
+    }
+
+    [Fact]
+    public async Task TestSetAfterMerge()
+    {
+        await ReadV1Async();
+
+        Mock.Expect(HttpMethods.Patch, "http://localhost/endpoint")
+            .Respond(HttpStatusCode.NoContent);
+        await Endpoint.MergeAsync(new MockEntity(5, "changed"), TestContext.Current.CancellationToken);
+
+        await AssertSetSendsNoETagAsync();
+    }
+
+    [Fact]
+    public async Task TestDeleteAfterFailedDelete()
+    {
+        await ReadV1Async();
+
+        for (int i = 0; i < 2; i++)
+        {
+            Mock.Expect(HttpMethod.Delete, "http://localhost/endpoint")
+                .WithHeaders("If-Match", "\"v1\"")
+                .Respond(HttpStatusCode.PreconditionFailed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => Endpoint.DeleteAsync(TestContext.Current.CancellationToken));
+        }
     }
 
     [Fact]

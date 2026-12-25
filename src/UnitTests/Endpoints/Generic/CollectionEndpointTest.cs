@@ -322,4 +322,24 @@ public class CollectionEndpointTest : EndpointTestBase
             .Respond(_ => new(HttpStatusCode.NoContent));
         await _endpoint.SetAllAsync(result, TestContext.Current.CancellationToken);
     }
+
+    [Fact]
+    public async Task TestSetAllAfterFailedSetAll()
+    {
+        Mock.Expect(HttpMethod.Get, "http://localhost/endpoint")
+            .Respond(_ => new()
+             {
+                 Content = new StringContent("""[{"id":5,"name":"test1"}]""", Encoding.UTF8, JsonMime),
+                 Headers = {ETag = new("\"v1\"")}
+             });
+        var result = await _endpoint.ReadAllAsync(TestContext.Current.CancellationToken);
+
+        for (int i = 0; i < 2; i++)
+        {
+            Mock.Expect(HttpMethod.Put, "http://localhost/endpoint")
+                .WithHeaders("If-Match", "\"v1\"")
+                .Respond(HttpStatusCode.PreconditionFailed);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => _endpoint.SetAllAsync(result, TestContext.Current.CancellationToken));
+        }
+    }
 }
